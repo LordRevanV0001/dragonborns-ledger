@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/App/">
+    <Project Path="src/App/DragonbornsLedger.App.csproj" />
+  </Folder>
+  <Folder Name="/src/Cli/">
+    <Project Path="src/Cli/DragonbornsLedger.Cli.csproj" />
+  </Folder>
+  <Folder Name="/src/Core/">
+    <Project Path="src/Core/DragonbornsLedger.Core.csproj" />
+  </Folder>
+  <Folder Name="/src/Render/">
+    <Project Path="src/Render/DragonbornsLedger.Render.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/Core.Tests/">
+    <Project Path="tests/Core.Tests/DragonbornsLedger.Tests.csproj" />
+  </Folder>
+</Solution>

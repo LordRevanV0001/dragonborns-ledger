@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://llv-cache.local; font-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dragonborn's Ledger</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="shell">
+    <!-- Category filter strip (solid forged-iron, words only) -->
+    <nav id="filterBar" class="filter-strip" aria-label="Categories"></nav>
+
+    <!-- Non-blocking high usage warning bar (at most once per session per category) -->
+    <div id="usageWarningBar" class="warning-bar hidden" role="alert">
+      <span id="usageWarningText"></span>
+      <div class="warning-actions">
+        <button id="usageTurnOnLogBtn" type="button" class="ctrl-btn primary" data-tip="Turn on the troubleshooting log so this session's memory, CPU, and errors are saved locally.">Turn on logging</button>
+        <button id="usageCloseBtn" type="button" class="ctrl-btn" data-tip="Hide this warning for the rest of this session.">Close</button>
+      </div>
+    </div>
+
+    <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+    <!-- Main workspace -->
+    <div class="workspace">
+      <!-- Loading overlay for profile switch and Reload -->
+      <div id="loadingOverlay" class="loading-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="loadingProfileName">
+        <div class="loading-card">
+          <div id="loadingProfileName" class="loading-title">Loading profile…</div>
+          <div id="loadingStepText" class="loading-step">Starting…</div>
+          <div class="loading-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="loadingBarTrack">
+            <div id="loadingBarFill" class="loading-bar-fill" style="width:0%"></div>
+          </div>
+          <div class="loading-footer">
+            <span id="loadingPercentText" class="loading-pct">0%</span>
+            <button id="cancelLoadBtn" type="button" class="ctrl-btn" data-tip="Cancel loading and return to the previous profile.">Cancel</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Left pane: unified search, sort, virtualized two-line rows -->
+      <aside class="left-pane" aria-label="Leveled lists">
+        <div class="left-controls">
+          <input id="unifiedSearchInput"
+                 type="search"
+                 class="search-field"
+                 placeholder="Search leveled lists"
+                 autocomplete="off"
+                 data-tip="Type to filter lists using the active 'Search in:' fields below.">
+          <div id="searchFieldsBar" class="search-fields-bar" aria-label="Search fields">
+            <span class="search-fields-label" tabindex="0" data-tip="Choose which fields the search box checks. Pick any combination; at least one stays on.">Search in:</span>
+            <button type="button" class="sf-chip active" data-sf="editorId" data-tip="Match against each list's internal editor ID.">Editor ID</button>
+            <button type="button" class="sf-chip" data-sf="alias" data-tip="Match against your custom display alias.">Alias</button>
+            <button type="button" class="sf-chip" data-sf="description" data-tip="Match against the list's description text.">Description</button>
+            <button type="button" class="sf-chip" data-sf="plugin" data-tip="Match against the plugin filename.">Plugin</button>
+            <button type="button" class="sf-chip" data-sf="armor" data-tip="Match against any armor, weapon, or ammo name reachable inside the list.">Item name</button>
+          </div>
+          <div class="sort-row">
+            <span id="matchCount" class="match-count" tabindex="0" data-tip="Number of leveled lists matching the current search and category.">0 lists</span>
+            <div class="sort-buttons">
+              <button type="button" class="sort-btn active" data-sort="name" data-tip="Sort lists alphabetically by display name. Click again to reverse order.">Name<span class="sort-arrow" data-arrow="name"> ▲</span></button>
+              <button type="button" class="sort-btn" data-sort="plugin" data-tip="Sort lists alphabetically by winning plugin file name. Click again to reverse order.">Plugin<span class="sort-arrow" data-arrow="plugin"></span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="vtable-viewport" id="vtableViewport" tabindex="0" aria-label="Leveled list rows">
+          <div class="vtable-spacer" id="vtableSpacer"></div>
+          <div class="vtable-rows" id="vtableRows" role="listbox" aria-label="Leveled lists"></div>
+          <div id="emptyListsMsg" class="empty-msg hidden">No leveled list matches your search.</div>
+        </div>
+      </aside>
+
+      <!-- Right pane: list header, level range selector, picture grid, side details panel -->
+      <main class="right-pane" id="rightPane">
+        <div id="welcomeState" class="welcome-state">
+          <h1>Select a leveled list</h1>
+          <p>Choose a list on the left to inspect its armors, full sets, and drop chances.</p>
+        </div>
+
+        <div id="detailView" class="detail-view hidden">
+          <header class="list-header">
+            <div class="list-title-block">
+              <div class="title-line">
+                <button id="backBtn" type="button" class="ctrl-btn" disabled data-tip="Return to the previous list you opened.">Back</button>
+                <div class="title-stack">
+                  <h1 id="detailTitle"></h1>
+                  <div id="detailOriginalName" class="original-name hidden"></div>
+                </div>
+                <button id="favHeaderBtn" type="button" class="star-toggle" aria-label="Toggle favorite" data-tip="Add or remove this list from Favorites.">☆</button>
+                <span id="detailFullSetTag" class="full-set-pill hidden" tabindex="0" data-tip="This list gives a complete outfit with at most one piece per body slot.">Full set</span>
+              </div>
+              <div class="list-meta-line">
+                <span id="detailMetaText"></span>
+                <span id="detailChangedBy" class="meta-note hidden"></span>
+                <span id="detailCount" class="meta-count"></span>
+              </div>
+              <p id="detailDesc" class="list-desc hidden"></p>
+            </div>
+            <div class="list-actions">
+              <button id="editTextBtn" type="button" class="ctrl-btn" data-tip="Write a custom name or plain-word description for this list. Saved across restarts.">Edit text</button>
+            </div>
+          </header>
+
+          <div id="editPanel" class="edit-panel hidden">
+            <label class="edit-field">
+              <span>Alias</span>
+              <input id="editNameInput" type="text" placeholder="Your display alias (app only)" data-tip="Enter your own alias for this list. Shown only inside this app; the plugin is never changed.">
+            </label>
+            <label class="edit-field edit-grow">
+              <span>Description</span>
+              <input id="editDescInput" type="text" placeholder="Short plain description" data-tip="Enter a short plain description for this list.">
+            </label>
+            <div class="edit-buttons">
+              <button id="saveEditBtn" type="button" class="ctrl-btn primary" data-tip="Save the alias and description for this list.">Save</button>
+              <button id="resetEditBtn" type="button" class="ctrl-btn" data-tip="Clear both your alias and custom description to restore defaults.">Reset to default</button>
+              <button id="cancelEditBtn" type="button" class="ctrl-btn" data-tip="Discard changes and close the editor.">Cancel</button>
+            </div>
+          </div>
+
+          <div class="content-split" id="contentSplit">
+            <!-- Picture grid -->
+            <section class="grid-pane" id="gridPane" aria-label="Items in this list">
+              <!-- Level range buttons (2-6 ranges) or dropdown (>6 ranges); hidden when only 1 range -->
+              <div id="levelBar" class="level-bar hidden">
+                <span class="level-bar-label" tabindex="0" data-tip="What this list can give depends on level. Pick a range to see it.">Level:</span>
+                <div id="levelButtonsWrap" class="level-buttons"></div>
+                <select id="levelRangeSelect" class="ctrl-select hidden" aria-label="Level range" data-tip="What this list can give depends on level. Pick a range to see it."></select>
+              </div>
+              <p id="multiPickNote" class="multi-pick-note hidden"></p>
+              <p id="hiddenNonArmorNote" class="multi-pick-note hidden"></p>
+              <div id="emptyAtLevelMsg" class="empty-level-box hidden"></div>
+              <div class="items-grid" id="itemsGrid"></div>
+
+              <!-- Closed collapsible section for items not eligible in the active level range -->
+              <details id="notAtLevelSection" class="not-at-level hidden">
+                <summary data-tip="Expand to see items that exist in this list but do not drop in the selected level range.">Not at this level (<span id="notAtLevelCount">0</span>)</summary>
+                <div id="notAtLevelList" class="not-at-level-list"></div>
+              </details>
+            </section>
+
+            <!-- Details panel next to grid (overlays grid with Close button at 1280x720) -->
+            <aside class="details-panel hidden" id="detailsPanel" aria-label="Item details">
+              <div class="details-top">
+                <h2 id="detailsTitle">—</h2>
+                <button id="closeDetailsBtn" type="button" class="ctrl-btn" data-tip="Close this item's detail panel.">Close</button>
+              </div>
+              <div id="detailsSubtitle" class="details-sub"></div>
+
+              <div class="details-preview-wrap">
+                <div class="details-frame" id="detailsFrame"></div>
+                <div class="gender-buttons hidden" id="detailsGenderButtons" role="group" aria-label="Character model">
+                  <button type="button" class="ctrl-btn view-btn active" data-detail-gender="male" data-tip="Show the male model and textures.">Male</button>
+                  <button type="button" class="ctrl-btn view-btn" data-detail-gender="female" data-tip="Draw and show the female model and textures.">Female</button>
+                </div>
+                <div class="view-buttons hidden" id="detailsViewButtons">
+                  <button type="button" class="ctrl-btn view-btn active" data-view="front" data-tip="Show the front view.">Front</button>
+                  <button type="button" class="ctrl-btn view-btn" id="detailsSideBtn" data-view="side" data-tip="Draw and show the side view of this full set.">Side</button>
+                  <button type="button" class="ctrl-btn view-btn" data-view="back" data-tip="Draw and show the back view.">Back</button>
+                </div>
+              </div>
+
+              <div class="details-actions">
+                <button id="enlargeBtn" type="button" class="ctrl-btn" data-tip="Open a larger view with Front, Side, and Back angles plus all enchantment details.">Enlarge</button>
+                <button id="openLinkedBtn" type="button" class="ctrl-btn primary hidden" data-tip="Open this nested leveled list to inspect its own entries and chances.">Open this list</button>
+                <span id="detailsMissingLabel" class="missing-note hidden"></span>
+              </div>
+
+              <div id="detailsStats" class="details-stats"></div>
+              <div id="detailsEnchSummary" class="details-ench-box hidden"></div>
+              <div id="detailsPieces" class="details-pieces hidden"></div>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Single Items view (weapons, ammo, armor, clothes, jewelry; hidden until switched) -->
+    <div id="itemsWorkspace" class="workspace hidden">
+      <aside class="left-pane" aria-label="Single items">
+        <div class="left-controls">
+          <input id="itemsSearchInput"
+                 type="search"
+                 class="search-field"
+                 placeholder="Search items"
+                 autocomplete="off"
+                 data-tip="Filter single items using the active search fields below.">
+          <div id="itemsSearchFieldsBar" class="search-fields-bar" aria-label="Item search fields">
+            <span class="search-fields-label" tabindex="0" data-tip="Choose which item fields the search box checks.">Search in:</span>
+            <button type="button" class="sf-chip active" data-isf="name" data-tip="Match against the item's name.">Item name</button>
+            <button type="button" class="sf-chip active" data-isf="editorId" data-tip="Match against the item's editor ID.">Editor ID</button>
+            <button type="button" class="sf-chip" data-isf="alias" data-tip="Match against your custom alias for this item.">Alias</button>
+            <button type="button" class="sf-chip" data-isf="description" data-tip="Match against your custom description for this item.">Description</button>
+            <button type="button" class="sf-chip" data-isf="plugin" data-tip="Match against the winning plugin filename.">Plugin</button>
+          </div>
+          <div class="items-filter-row">
+            <select id="itemsPluginFilter" class="ctrl-select items-plugin-select" aria-label="Filter items by plugin" data-tip="Show only items whose winning record comes from this plugin.">
+              <option value="">All plugins</option>
+            </select>
+            <button id="itemsExportCsvBtn" type="button" class="ctrl-btn" data-tip="Export the currently filtered items to an Excel-friendly CSV file.">Export CSV</button>
+          </div>
+          <div class="sort-row">
+            <span id="itemsMatchCount" class="match-count" tabindex="0" data-tip="Number of single items matching your filters.">0 items</span>
+            <div class="sort-buttons">
+              <button type="button" class="sort-btn items-sort-btn active" data-isrot="name" data-tip="Sort items alphabetically by display name.">Name<span class="sort-arrow" data-iarrow="name"> ▲</span></button>
+              <button type="button" class="sort-btn items-sort-btn" data-isrot="plugin" data-tip="Sort items by winning plugin filename.">Plugin<span class="sort-arrow" data-iarrow="plugin"></span></button>
+              <button type="button" class="sort-btn items-sort-btn" data-isrot="type" data-tip="Sort items by item type.">Type<span class="sort-arrow" data-iarrow="type"></span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="vtable-viewport" id="itemsViewport" tabindex="0" aria-label="Single item rows">
+          <div class="vtable-spacer" id="itemsSpacer"></div>
+          <div class="vtable-rows" id="itemsRows" role="listbox" aria-label="Items"></div>
+          <div id="emptyItemsMsg" class="empty-msg hidden">No items match your filters.</div>
+        </div>
+      </aside>
+
+      <main class="right-pane items-detail-pane">
+        <div id="itemsWelcomeState" class="welcome-state">
+          <h1>Select an item</h1>
+          <p>Choose any weapon, armor, clothing, necklace, ring, or circlet on the left to inspect its model, stats, and which leveled lists contain it.</p>
+        </div>
+
+        <div id="singleItemDetailView" class="detail-view hidden">
+          <header class="list-header">
+            <div class="list-title-block">
+              <div class="title-line">
+                <div class="title-stack">
+                  <h1 id="itemDetailTitle"></h1>
+                  <div id="itemDetailOriginalName" class="original-name hidden"></div>
+                </div>
+                <button id="itemFavBtn" type="button" class="star-toggle" aria-label="Toggle item favorite" data-tip="Add or remove this item from Favorites.">☆</button>
+                <span id="itemDetailTypeTag" class="item-type-tag" tabindex="0" data-tip="Item category derived from keywords and equipment slots."></span>
+              </div>
+              <div class="list-meta-line">
+                <span id="itemDetailMeta"></span>
+              </div>
+              <p id="itemDetailDesc" class="list-desc hidden"></p>
+            </div>
+            <div class="list-actions">
+              <button id="itemEditTextBtn" type="button" class="ctrl-btn" data-tip="Write a custom alias or plain description for this item.">Edit text</button>
+            </div>
+          </header>
+
+          <div id="itemEditPanel" class="edit-panel hidden">
+            <label class="edit-field">
+              <span>Alias</span>
+              <input id="itemEditNameInput" type="text" placeholder="Your display alias (app only)" data-tip="Enter a custom display name shown only in this app.">
+            </label>
+            <label class="edit-field edit-grow">
+              <span>Description</span>
+              <input id="itemEditDescInput" type="text" placeholder="Short plain description" data-tip="Enter a short plain description for this item.">
+            </label>
+            <div class="edit-buttons">
+              <button id="itemSaveEditBtn" type="button" class="ctrl-btn primary" data-tip="Save the alias and description for this item.">Save</button>
+              <button id="itemResetEditBtn" type="button" class="ctrl-btn" data-tip="Clear custom alias and description for this item.">Reset to default</button>
+              <button id="itemCancelEditBtn" type="button" class="ctrl-btn" data-tip="Discard changes and close the editor.">Cancel</button>
+            </div>
+          </div>
+
+          <div class="single-item-body">
+            <div class="single-item-preview-col">
+              <div class="single-item-frame" id="singleItemFrame"></div>
+              <div class="gender-buttons hidden" id="itemGenderButtons" role="group" aria-label="Character model">
+                <button type="button" class="ctrl-btn view-btn active" data-item-gender="male" data-tip="Show the male model and textures.">Male</button>
+                <button type="button" class="ctrl-btn view-btn" data-item-gender="female" data-tip="Draw and show the female model and textures.">Female</button>
+              </div>
+              <div class="view-buttons hidden" id="itemViewButtons">
+                <button type="button" class="ctrl-btn view-btn active" data-item-view="front" data-tip="Show the front view of this weapon.">Front</button>
+                <button type="button" class="ctrl-btn view-btn" data-item-view="back" data-tip="Draw and show the back view of this weapon.">Back</button>
+              </div>
+            </div>
+            <div class="single-item-info-col">
+              <div id="singleItemStats" class="details-stats"></div>
+              <div id="singleItemEnch" class="details-ench-box hidden"></div>
+              <section class="containing-lists-box" aria-label="Leveled lists containing this item">
+                <h3>Found in leveled lists (<span id="containingListsCount">0</span>)</h3>
+                <div id="containingListsWrap" class="containing-lists-wrap"></div>
+              </section>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Settings & troubleshooting modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-backdrop" data-close-modal="settingsModal"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="settingsTitle">Settings and notes</h2>
+        <button type="button" class="ctrl-btn" data-close-modal="settingsModal" data-tip="Close the settings dialog.">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="info-box">
+          <label class="toggle-row">
+            <input id="troubleshootingLogToggle" type="checkbox" data-tip="Save errors, memory, CPU, and current action locally (max 5 MB, user and PC names hidden). Off by default.">
+            <strong>Troubleshooting log</strong>
+          </label>
+          <p id="troubleshootingLogDesc">If the app isn't working properly, turn this on, do the same thing again and report it on Nexus. The log is saved here: —</p>
+          <div class="inline-actions">
+            <button id="openLogFolderBtn" type="button" class="ctrl-btn" data-tip="Open the folder containing the troubleshooting log file.">Open log folder</button>
+            <button id="openDataFolderBtn" type="button" class="ctrl-btn" data-tip="Open the folder where settings, databases, backups, and temporary pictures are stored.">Open data folder</button>
+            <button id="reportOnNexusBtn" type="button" class="ctrl-btn hidden" data-tip="Open the Nexus Mods page to report an issue.">Report on Nexus</button>
+          </div>
+        </div>
+
+        <div class="info-box">
+          <label class="toggle-row">
+            <input id="usageWarningsToggle" type="checkbox" checked data-tip="Show a small non-blocking bar if all app processes stay over 2 GB RAM or high CPU.">
+            <strong>Usage warnings</strong>
+          </label>
+          <p>Show a small warning bar if memory stays above 2 GB for 30 seconds, or CPU stays above 25% idle (60% while drawing) for 60 seconds.</p>
+        </div>
+
+        <div class="info-box">
+          <label class="toggle-row">
+            <input id="useBodySlideBuildToggle" type="checkbox" data-tip="Off by default (shows armors and bodies with BodySlide sliders at 0). Turn on to use your built BodySlide output meshes instead.">
+            <strong>Use my BodySlide build</strong>
+          </label>
+          <p>Off by default: shows armors and bodies with BodySlide sliders at 0 (from ShapeData or the mod's original mesh). Turn on to show your built BodySlide output meshes.</p>
+        </div>
+
+        <div class="info-box">
+          <strong>Runtime distribution note</strong>
+          <p>This viewer reads static leveled list records from your active plugins. Items distributed dynamically by SPID, SkyPatcher, or scripts do not appear in static leveled lists.</p>
+        </div>
+
+        <div class="info-box">
+          <strong>Keyboard shortcuts</strong>
+          <p>Up/Down: move between lists. Tab: back. E: open selected list. R: cycle Front, Side, Back. F: favorite. Space: search.</p>
+        </div>
+
+        <div class="info-box">
+          <strong>Bulk edit aliases and descriptions</strong>
+          <p>Edit many lists at once in JSON or Excel-compatible UTF-8 CSV. Empty CSV cells leave existing text unchanged, and a timestamped backup is saved before every import or reload.</p>
+          <div class="inline-actions">
+            <button id="bulkJsonOpenBtn" type="button" class="ctrl-btn" data-tip="Create and open the editable user-texts.json file in your default editor.">Open file (JSON)</button>
+            <button id="bulkJsonReloadBtn" type="button" class="ctrl-btn" data-tip="Back up current text and reload edits from user-texts.json.">Reload (JSON)</button>
+            <button id="bulkCsvExportBtn" type="button" class="ctrl-btn" data-tip="Export all lists with alias and description columns as UTF-8 CSV for Excel.">Export CSV</button>
+            <button id="bulkCsvImportBtn" type="button" class="ctrl-btn" data-tip="Preview changes from a CSV file before backing up and importing.">Import CSV</button>
+          </div>
+        </div>
+
+        <div class="kv-list" id="settingsKv"></div>
+        <div class="settings-actions">
+          <button id="settingsClearBtn" type="button" class="ctrl-btn" data-tip="Delete temporary pictures, list index cache, and log file. Favorites and custom text are kept.">Clear temporary data</button>
+          <button id="settingsSaveReportBtn" type="button" class="ctrl-btn primary" data-tip="Save an anonymized plain text diagnostic report for troubleshooting.">Save diagnostic report</button>
+          <button id="settingsExportEditsBtn" type="button" class="ctrl-btn" data-tip="Export your favorites and custom aliases/descriptions to a JSON bundle.">Export backup JSON</button>
+          <button id="settingsImportEditsBtn" type="button" class="ctrl-btn" data-tip="Import favorites and custom aliases/descriptions from a JSON bundle.">Import backup JSON</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save Report CSV modal -->
+  <div id="saveReportModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="saveReportTitle">
+    <div class="modal-backdrop" data-close-modal="saveReportModal"></div>
+    <div class="modal-dialog first-start-dialog">
+      <div class="modal-header">
+        <h2 id="saveReportTitle">Save report (CSV)</h2>
+        <button type="button" class="ctrl-btn" data-close-modal="saveReportModal" data-tip="Close without exporting a report.">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="fs-lead">What would you like to export?</p>
+        <div class="fs-choice-grid">
+          <button id="reportThisListBtn" type="button" class="fs-choice-btn" data-tip="Export every item in the currently open list as a readable Excel CSV.">
+            <strong>This list</strong>
+            <span>One row per item with chance, level range, stats, and enchantment.</span>
+          </button>
+          <button id="reportAllListsBtn" type="button" class="fs-choice-btn" data-tip="Export all leveled lists (armor, weapons, and ammo) as a readable CSV without rendering any pictures.">
+            <strong>All lists</strong>
+            <span>Shows progress and can be cancelled. No personal paths included.</span>
+          </button>
+        </div>
+        <div id="reportProgressWrap" class="report-progress hidden">
+          <span id="reportProgressLabel">Exporting…</span>
+          <button id="reportCancelBtn" type="button" class="ctrl-btn" data-tip="Cancel the running CSV export.">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CSV Import Preview modal -->
+  <div id="csvImportModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="csvImportTitle">
+    <div class="modal-backdrop" data-close-modal="csvImportModal"></div>
+    <div class="modal-dialog first-start-dialog">
+      <div class="modal-header">
+        <h2 id="csvImportTitle">Preview CSV import</h2>
+        <button type="button" class="ctrl-btn" data-close-modal="csvImportModal" data-tip="Cancel import and leave existing text unchanged.">Close</button>
+      </div>
+      <div class="modal-body">
+        <div id="csvImportSummary" class="kv-list"></div>
+        <ul id="csvImportIssues" class="piece-ench-list hidden"></ul>
+        <p class="fs-footnote">Empty cells change nothing. A timestamped backup of your current text will be saved before applying.</p>
+        <div class="fs-step2-actions" style="margin-top:12px;">
+          <button id="csvImportCancelBtn" type="button" class="ctrl-btn" data-tip="Discard this preview without changing any text.">Cancel</button>
+          <button id="csvImportApplyBtn" type="button" class="ctrl-btn primary" data-tip="Back up current text and apply the changed rows.">Apply import</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Enlarged view modal (wide: Front/Side/Back side by side; narrow: tabs) -->
+  <div id="enlargedModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="enlargedTitle">
+    <div class="modal-backdrop" data-close-modal="enlargedModal"></div>
+    <div class="modal-dialog enlarged-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="enlargedTitle">—</h2>
+          <div id="enlargedSubtitle" class="details-sub"></div>
+        </div>
+        <button type="button" class="ctrl-btn" data-close-modal="enlargedModal" data-tip="Close the enlarged armor view.">Close</button>
+      </div>
+      <div class="modal-body enlarged-body">
+        <div class="enlarged-toolbar">
+          <div id="enlargedGenderButtons" class="gender-buttons hidden" role="group" aria-label="Character model">
+            <button type="button" class="ctrl-btn view-btn active" data-enlarged-gender="male" data-tip="Show the male model and textures.">Male</button>
+            <button type="button" class="ctrl-btn view-btn" data-enlarged-gender="female" data-tip="Draw and show the female model and textures.">Female</button>
+          </div>
+          <div id="enlargedTabs" class="enlarged-tabs hidden" role="tablist" aria-label="Views">
+            <button type="button" class="ctrl-btn view-btn active" data-enlarged-view="front" data-tip="Show the front angle.">Front</button>
+            <button type="button" class="ctrl-btn view-btn" id="enlargedSideBtn" data-enlarged-view="side" data-tip="Show the side angle.">Side</button>
+            <button type="button" class="ctrl-btn view-btn" data-enlarged-view="back" data-tip="Show the back angle.">Back</button>
+          </div>
+        </div>
+        <div id="enlargedViewsGrid" class="enlarged-views-grid"></div>
+        <div id="enlargedMissingLabel" class="missing-note hidden"></div>
+        <div id="enlargedStats" class="details-stats enlarged-stats"></div>
+        <section id="enlargedEnchSection" class="details-ench-box hidden" aria-label="Enchantments"></section>
+        <section id="enlargedPiecesSection" class="details-pieces hidden" aria-label="Set pieces"></section>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-start onboarding modal (Version 2 forged-iron look, no Blender or pre-render step) -->
+  <div id="firstStartModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="firstStartTitle">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog first-start-dialog">
+      <div class="modal-header">
+        <h2 id="firstStartTitle">Welcome to Dragonborn's Ledger</h2>
+      </div>
+      <div class="modal-body">
+        <div id="firstStartStep1">
+          <p class="fs-lead">How do you play Skyrim Special Edition?</p>
+          <div class="fs-choice-grid">
+            <button type="button" class="fs-choice-btn" data-fs-kind="mo2" data-tip="Select if you launch Skyrim through Mod Organizer 2.">
+              <strong>Mod Organizer 2</strong>
+              <span>Read mods, profiles, and BSAs from your MO2 instance.</span>
+            </button>
+            <button type="button" class="fs-choice-btn" data-fs-kind="plain" data-tip="Select if you use Vortex or install mods directly into the Skyrim Data folder.">
+              <strong>Vortex / No mod manager</strong>
+              <span>Read plugins and files directly from your Skyrim Data folder.</span>
+            </button>
+          </div>
+        </div>
+        <div id="firstStartStep2" class="hidden">
+          <p class="fs-lead" id="fsStep2Prompt">Confirm the folder to read (strictly read-only):</p>
+          <select id="fsSourceSelect" class="ctrl-select fs-select" aria-label="Detected game folder" data-tip="Pick one of the detected Skyrim folders or Mod Organizer 2 profiles."></select>
+          <div class="fs-step2-actions">
+            <button id="fsBrowseBtn" type="button" class="ctrl-btn" data-tip="Pick a different Skyrim or Mod Organizer 2 folder.">Browse</button>
+            <button id="fsBackBtn" type="button" class="ctrl-btn" data-tip="Go back to choose how you manage mods.">Back</button>
+            <button id="fsStartBtn" type="button" class="ctrl-btn primary" data-tip="Save this choice and start browsing leveled lists.">Start browsing</button>
+          </div>
+        </div>
+        <p class="fs-footnote">This viewer never changes your game folder, mods, or plugins. Armor previews are drawn only when you open a list and deleted when you close the app.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared custom forged-iron floating tooltip (shown on mouse hover AND keyboard focus) -->
+  <div id="llvTooltip" class="llv-tooltip hidden" role="tooltip"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
