@@ -2,7 +2,7 @@
 
 **Leveled list and item viewer for Skyrim SE/AE**
 
-This is an unofficial fan tool and is not affiliated with or endorsed by Bethesda Softworks or ZeniMax Media.
+This is an unofficial fan tool and is not affiliated with or endorsed by Bethesda Softworks or ZeniMax Media made with AI (Claude & Gemini) under my planning directions and testing.
 
 A read-only desktop browser for Skyrim Special Edition armor, weapon, and ammo leveled lists (`LVLI`) and single items. It reads your active plugins, BSAs, and loose files directly from a Plain Skyrim install or a Mod Organizer 2 profile, resolves winning records and textures, and draws 3D previews on demand using a built-in pure C# software renderer.
 
